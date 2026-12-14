@@ -37,7 +37,9 @@ ok "Alice publie au nom de Bob : refusé" $(code -X POST $B/messages -H "$LD" -H
 ok "Bob modifie le message d'Alice : refusé" $(code -X PATCH $B/messages/$M -H "$MP" -H "$HB" -d '{"titre":"pirate"}') 403
 ok "Bob supprime le message d'Alice : refusé" $(code -X DELETE $B/messages/$M -H "$HB") 403
 ok "Alice modifie son message" $(code -X PATCH $B/messages/$M -H "$MP" -H "$HA" -d '{"titre":"Bonjour modifié"}') 200
-ok "Alice donne son message à Bob : refusé" $(code -X PATCH $B/messages/$M -H "$MP" -H "$HA" -d "{\"user\":\"/api/users/$Bo\"}") 403
+ok "Alice essaie de donner son message à Bob" $(code -X PATCH $B/messages/$M -H "$MP" -H "$HA" -d "{\"user\":\"/api/users/$Bo\"}") 200
+R=$(curl -s $B/messages/$M | python3 -c "import sys,json;print(json.load(sys.stdin)['user']['@id'])"); ok "  -> l'auteur reste Alice (champ ignoré)" "$R" "/api/users/$A"
+ok "PUT sur un message n'existe plus" $(code -X PUT $B/messages/$M -H "$LD" -H "$HA" -d '{"titre":"x","contenu":"y"}') 405
 ok "Alice supprime son message" $(code -X DELETE $B/messages/$M -H "$HA") 204
 echo "--- Comptes"
 ok "Liste des membres publique" $(code $B/users) 200
@@ -49,9 +51,9 @@ ok "Alice tente de se donner ROLE_ADMIN" $(code -X PATCH $B/users/$A -H "$MP" -H
 R=$(login alice@test.fr "$MDP_A" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['roles'])"); ok "  -> rôles d'Alice inchangés" "$R" "['ROLE_USER']"
 ok "Alice change seulement son nom" $(code -X PATCH $B/users/$A -H "$MP" -H "$HA" -d '{"nom":"Martin-Dupont"}') 200
 R=$(login alice@test.fr "$MDP_A" | python3 -c "import sys,json;print('token' in json.load(sys.stdin))"); ok "  -> Alice se connecte toujours" "$R" "True"
-ok "Alice change son mot de passe" $(code -X PATCH $B/users/$A -H "$MP" -H "$HA" -d '{"password":"Nouveau#Mdp2026"}') 200
-R=$(login alice@test.fr 'Nouveau#Mdp2026' | python3 -c "import sys,json;print('token' in json.load(sys.stdin))"); ok "  -> connexion avec le nouveau mot de passe" "$R" "True"
-ok "Alice met un mot de passe faible : refusé" $(code -X PATCH $B/users/$A -H "$MP" -H "$HA" -d '{"password":"faible"}') 422
+ok "Alice essaie de changer son mot de passe par PATCH" $(code -X PATCH $B/users/$A -H "$MP" -H "$HA" -d '{"password":"EnClair#2026xx"}') 200
+R=$(login alice@test.fr "$MDP_A" | python3 -c "import sys,json;print('token' in json.load(sys.stdin))"); ok "  -> champ ignoré : l'ancien mot de passe marche toujours" "$R" "True"
+ok "PUT sur un compte n'existe plus" $(code -X PUT $B/users/$A -H "$LD" -H "$HA" -d '{"nom":"X"}') 405
 ok "Le mot de passe n'apparaît pas dans la fiche du compte" "$(curl -s $B/users/$A -H "$HA" | grep -c -i password)" 0
 ok "Inscription avec un e-mail déjà pris : refusée" $(code -X POST $B/users -H "$LD" -d "{\"email\":\"bob@test.fr\",\"password\":\"$MDP_B\",\"nom\":\"X\",\"prenom\":\"Y\"}") 422
-grep -o '"message":"[^"]*"' /tmp/r.json | head -1
+

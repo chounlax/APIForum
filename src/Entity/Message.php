@@ -14,41 +14,27 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
 
-// Règles d'accès (expressions de sécurité d'API Platform) :
+// Droits d'accès (même syntaxe que dans le cours) :
 // - « user » = l'utilisateur connecté (trouvé grâce au jeton JWT)
 // - « object » = le message concerné
-// - security : vérifié AVANT de lire les données envoyées
-// - securityPostDenormalize : vérifié APRÈS, sur le message tel qu'il serait enregistré
-//   (empêche d'écrire au nom d'un autre en changeant le champ « user »)
-// Lire les messages reste public ; écrire demande d'être connecté ;
-// modifier ou supprimer est réservé à l'auteur du message ou à un administrateur.
+// Lire : tout le monde. Publier : être connecté, et en son nom.
+// Modifier / supprimer : l'auteur du message ou un administrateur.
+// Pas de Put : la modification se fait seulement avec Patch.
 #[ApiResource(paginationItemsPerPage: 10, operations: [
     new GetCollection(normalizationContext: ['groups' => 'message:list']),
     new Post(
         security: "is_granted('ROLE_USER')",
-        securityPostDenormalize: "is_granted('ROLE_ADMIN') or object.getUser() == user",
-        securityPostDenormalizeMessage: 'Vous ne pouvez publier un message qu\'en votre nom.',
+        // vérifié APRÈS avoir lu le JSON reçu : l'auteur envoyé doit être l'utilisateur connecté
+        securityPostDenormalize: "object.getUser() == user"
     ),
     new Get(normalizationContext: ['groups' => 'message:item']),
-    new Put(
-        security: "is_granted('ROLE_ADMIN') or object.getUser() == user",
-        securityMessage: 'Vous ne pouvez modifier que vos propres messages.',
-        securityPostDenormalize: "is_granted('ROLE_ADMIN') or object.getUser() == user",
-    ),
-    new Patch(
-        security: "is_granted('ROLE_ADMIN') or object.getUser() == user",
-        securityMessage: 'Vous ne pouvez modifier que vos propres messages.',
-        securityPostDenormalize: "is_granted('ROLE_ADMIN') or object.getUser() == user",
-    ),
-    new Delete(
-        security: "is_granted('ROLE_ADMIN') or object.getUser() == user",
-        securityMessage: 'Vous ne pouvez supprimer que vos propres messages.',
-    ),
+    // message:write = seulement titre et contenu : impossible de changer l'auteur du message
+    new Patch(security: "is_granted('ROLE_ADMIN') or object.getUser() == user", denormalizationContext: ['groups' => ['message:write']]),
+    new Delete(security: "is_granted('ROLE_ADMIN') or object.getUser() == user"),
 ],)]
 #[ApiFilter(SearchFilter::class, properties: ['user' => 'exact'])]
 #[ApiFilter(OrderFilter::class, properties: ['id' => 'ASC', 'titre' => 'DESC'])]
@@ -62,7 +48,7 @@ class Message
     private ?int $id = null;
 
     #[ORM\Column(length: 50)]
-    #[Groups(['message:list', 'message:item'])]
+    #[Groups(['message:list', 'message:item', 'message:write'])]
     private ?string $titre = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
@@ -70,7 +56,7 @@ class Message
     private ?\DateTimeInterface $datePoste = null;
 
     #[ORM\Column(type: Types::TEXT)]
-    #[Groups(['message:list', 'message:item'])]
+    #[Groups(['message:list', 'message:item', 'message:write'])]
     private ?string $contenu = null;
 
     #[ORM\ManyToOne(inversedBy: 'messages')]
