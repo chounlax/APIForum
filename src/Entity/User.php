@@ -11,6 +11,7 @@ use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use ApiPlatform\Metadata\ApiResource;
 use Symfony\Component\Serializer\Attribute\Groups;
+use Symfony\Component\Serializer\Attribute\SerializedName;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
@@ -21,21 +22,52 @@ use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
 use App\State\UserStateProcessor;
+use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Component\Validator\Constraints as Assert;
 
+// Règles d'accès :
+// - la liste des membres (id, nom, prénom) reste publique ;
+// - la fiche d'un membre contient son e-mail : il faut être connecté ;
+// - s'inscrire (POST) est public ;
+// - modifier ou supprimer un compte : seulement le compte lui-même ou un administrateur.
+// Toutes les écritures passent par le groupe « user:write » (email, password, nom, prenom) :
+// le champ « roles » n'en fait pas partie, donc personne ne peut se donner le rôle admin.
+// Toutes les écritures passent aussi par UserStateProcessor, qui hache le mot de passe.
 #[ApiResource(operations: [
     new GetCollection(normalizationContext: ['groups' => 'user:list']),
-    new Post(processor: UserStateProcessor::class, denormalizationContext: ['groups' => ['user:write']]),
-    new Get(normalizationContext: ['groups' => 'user:item']),
-    new Put(),
-    new Patch(security: "is_granted('ROLE_ADMIN') or object == user"),
-    new Delete(),
+    new Post(
+        processor: UserStateProcessor::class,
+        denormalizationContext: ['groups' => ['user:write']],
+        validationContext: ['groups' => ['Default', 'user:create']],
+    ),
+    new Get(
+        normalizationContext: ['groups' => 'user:item'],
+        security: "is_granted('ROLE_USER')",
+    ),
+    new Put(
+        processor: UserStateProcessor::class,
+        denormalizationContext: ['groups' => ['user:write']],
+        security: "is_granted('ROLE_ADMIN') or object == user",
+        securityMessage: 'Vous ne pouvez modifier que votre propre compte.',
+    ),
+    new Patch(
+        processor: UserStateProcessor::class,
+        denormalizationContext: ['groups' => ['user:write']],
+        security: "is_granted('ROLE_ADMIN') or object == user",
+        securityMessage: 'Vous ne pouvez modifier que votre propre compte.',
+    ),
+    new Delete(
+        security: "is_granted('ROLE_ADMIN') or object == user",
+        securityMessage: 'Vous ne pouvez supprimer que votre propre compte.',
+    ),
 ],
 )]
 #[ApiFilter(SearchFilter::class, properties: ['id' => 'exact', 'nom' => 'exact', 'prenom' => 'partial'])]
 #[ApiFilter(OrderFilter::class, properties: ['id' => 'ASC', 'titre' => 'DESC'])]
 #[ORM\Entity(repositoryClass: UserRepository::class)]
 #[ORM\UniqueConstraint(name: 'UNIQ_IDENTIFIER_EMAIL', fields: ['email'])]
+// Vérifie AVANT l'enregistrement que l'e-mail n'est pas déjà utilisé (message clair au lieu d'une erreur SQL)
+#[UniqueEntity(fields: ['email'], message: 'Cet e-mail est déjà utilisé.')]
 class User implements UserInterface, PasswordAuthenticatedUserInterface
 {
     #[ORM\Id]
@@ -58,15 +90,26 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
 
     /**
      * @var string The hashed password
+     * Le mot de passe HACHÉ, enregistré en base. Il n'est jamais lu ni écrit
+     * directement par l'API (pas de groupe de sérialisation).
      */
     #[ORM\Column]
+    private ?string $password = null;
+
+    /**
+     * Le mot de passe EN CLAIR envoyé par l'application (champ JSON « password »).
+     * Il n'est pas enregistré en base (pas de #[ORM\Column]) : UserStateProcessor
+     * le hache dans $password puis l'efface.
+     * Les règles de validation portent sur lui, et pas sur le hash.
+     */
     #[Groups(['user:write'])]
-    #[Assert\NotBlank(message: "Le mot de passe est obligatoire.")]
+    #[SerializedName('password')]
+    #[Assert\NotBlank(message: "Le mot de passe est obligatoire.", groups: ['user:create'])]
     #[Assert\Regex(
         pattern: "/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,}$/",
         message: "Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule, un chiffre et un caractère spécial."
     )]
-    private ?string $password = null;
+    private ?string $plainPassword = null;
 
     #[ORM\Column(length: 30)]
     #[Groups(['user:list', 'user:item', 'message:list', 'message:item', 'user:write'])]
@@ -161,6 +204,18 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function setPassword(string $password): static
     {
         $this->password = $password;
+
+        return $this;
+    }
+
+    public function getPlainPassword(): ?string
+    {
+        return $this->plainPassword;
+    }
+
+    public function setPlainPassword(?string $plainPassword): static
+    {
+        $this->plainPassword = $plainPassword;
 
         return $this;
     }

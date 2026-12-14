@@ -19,13 +19,36 @@ use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
 
+// Règles d'accès (expressions de sécurité d'API Platform) :
+// - « user » = l'utilisateur connecté (trouvé grâce au jeton JWT)
+// - « object » = le message concerné
+// - security : vérifié AVANT de lire les données envoyées
+// - securityPostDenormalize : vérifié APRÈS, sur le message tel qu'il serait enregistré
+//   (empêche d'écrire au nom d'un autre en changeant le champ « user »)
+// Lire les messages reste public ; écrire demande d'être connecté ;
+// modifier ou supprimer est réservé à l'auteur du message ou à un administrateur.
 #[ApiResource(paginationItemsPerPage: 10, operations: [
     new GetCollection(normalizationContext: ['groups' => 'message:list']),
-    new Post(),
+    new Post(
+        security: "is_granted('ROLE_USER')",
+        securityPostDenormalize: "is_granted('ROLE_ADMIN') or object.getUser() == user",
+        securityPostDenormalizeMessage: 'Vous ne pouvez publier un message qu\'en votre nom.',
+    ),
     new Get(normalizationContext: ['groups' => 'message:item']),
-    new Put(),
-    new Patch(),
-    new Delete(),
+    new Put(
+        security: "is_granted('ROLE_ADMIN') or object.getUser() == user",
+        securityMessage: 'Vous ne pouvez modifier que vos propres messages.',
+        securityPostDenormalize: "is_granted('ROLE_ADMIN') or object.getUser() == user",
+    ),
+    new Patch(
+        security: "is_granted('ROLE_ADMIN') or object.getUser() == user",
+        securityMessage: 'Vous ne pouvez modifier que vos propres messages.',
+        securityPostDenormalize: "is_granted('ROLE_ADMIN') or object.getUser() == user",
+    ),
+    new Delete(
+        security: "is_granted('ROLE_ADMIN') or object.getUser() == user",
+        securityMessage: 'Vous ne pouvez supprimer que vos propres messages.',
+    ),
 ],)]
 #[ApiFilter(SearchFilter::class, properties: ['user' => 'exact'])]
 #[ApiFilter(OrderFilter::class, properties: ['id' => 'ASC', 'titre' => 'DESC'])]
