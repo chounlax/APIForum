@@ -16,7 +16,6 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
@@ -26,10 +25,14 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ApiResource(operations: [
     new GetCollection(normalizationContext: ['groups' => 'user:list']),
     new Post(processor: UserStateProcessor::class, denormalizationContext: ['groups' => ['user:write']]),
-    new Get(normalizationContext: ['groups' => 'user:item']),
-    new Put(),
-    new Patch(security: "is_granted('ROLE_ADMIN') or object == user"),
-    new Delete(),
+    // la fiche d'un membre contient son e-mail : il faut être connecté
+    new Get(normalizationContext: ['groups' => 'user:item'], security: "is_granted('ROLE_USER')"),
+    // Pas de Put : la modification se fait seulement avec Patch.
+    // user:edit = seulement email, nom et prénom : impossible d'envoyer « roles »
+    // (sinon un utilisateur pourrait se donner ROLE_ADMIN) ni le mot de passe
+    // (il serait enregistré en clair, car le processeur qui le chiffre n'est appelé qu'à l'inscription).
+    new Patch(security: "is_granted('ROLE_ADMIN') or object == user", denormalizationContext: ['groups' => ['user:edit']]),
+    new Delete(security: "is_granted('ROLE_ADMIN') or object == user"),
 ],
 )]
 #[ApiFilter(SearchFilter::class, properties: ['id' => 'exact', 'nom' => 'exact', 'prenom' => 'partial'])]
@@ -45,7 +48,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     private ?int $id = null;
 
     #[ORM\Column(length: 180)]
-    #[Groups(['user:item', 'user:write'])]
+    #[Groups(['user:item', 'user:write', 'user:edit'])]
     #[Assert\NotBlank(message: "L'email est obligatoire.")]
     #[Assert\Email(message: "L'email n'est pas valide.")]
     private ?string $email = null;
@@ -69,7 +72,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     private ?string $password = null;
 
     #[ORM\Column(length: 30)]
-    #[Groups(['user:list', 'user:item', 'message:list', 'message:item', 'user:write'])]
+    #[Groups(['user:list', 'user:item', 'message:list', 'message:item', 'user:write', 'user:edit'])]
     #[Assert\NotBlank(message: "Le nom est obligatoire.")]
     #[Assert\Regex(
         pattern: "/^[a-zA-ZÀ-ÿ '-]+$/u",
@@ -78,7 +81,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     private ?string $nom = null;
 
     #[ORM\Column(length: 30)]
-    #[Groups(['user:list', 'user:item', 'message:list', 'message:item', 'user:write'])]
+    #[Groups(['user:list', 'user:item', 'message:list', 'message:item', 'user:write', 'user:edit'])]
     #[Assert\NotBlank(message: "Le prénom est obligatoire.")]
     #[Assert\Regex(
         pattern: "/^[a-zA-ZÀ-ÿ '-]+$/u",

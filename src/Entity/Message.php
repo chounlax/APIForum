@@ -14,18 +14,27 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
 
+// Droits d'accès (même syntaxe que dans le cours) :
+// - « user » = l'utilisateur connecté (trouvé grâce au jeton JWT)
+// - « object » = le message concerné
+// Lire : tout le monde. Publier : être connecté, et en son nom.
+// Modifier / supprimer : l'auteur du message ou un administrateur.
+// Pas de Put : la modification se fait seulement avec Patch.
 #[ApiResource(paginationItemsPerPage: 10, operations: [
     new GetCollection(normalizationContext: ['groups' => 'message:list']),
-    new Post(),
+    new Post(
+        security: "is_granted('ROLE_USER')",
+        // vérifié APRÈS avoir lu le JSON reçu : l'auteur envoyé doit être l'utilisateur connecté
+        securityPostDenormalize: "object.getUser() == user"
+    ),
     new Get(normalizationContext: ['groups' => 'message:item']),
-    new Put(),
-    new Patch(),
-    new Delete(),
+    // message:write = seulement titre et contenu : impossible de changer l'auteur du message
+    new Patch(security: "is_granted('ROLE_ADMIN') or object.getUser() == user", denormalizationContext: ['groups' => ['message:write']]),
+    new Delete(security: "is_granted('ROLE_ADMIN') or object.getUser() == user"),
 ],)]
 #[ApiFilter(SearchFilter::class, properties: ['user' => 'exact'])]
 #[ApiFilter(OrderFilter::class, properties: ['id' => 'ASC', 'titre' => 'DESC'])]
@@ -39,7 +48,7 @@ class Message
     private ?int $id = null;
 
     #[ORM\Column(length: 50)]
-    #[Groups(['message:list', 'message:item'])]
+    #[Groups(['message:list', 'message:item', 'message:write'])]
     private ?string $titre = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
@@ -47,7 +56,7 @@ class Message
     private ?\DateTimeInterface $datePoste = null;
 
     #[ORM\Column(type: Types::TEXT)]
-    #[Groups(['message:list', 'message:item'])]
+    #[Groups(['message:list', 'message:item', 'message:write'])]
     private ?string $contenu = null;
 
     #[ORM\ManyToOne(inversedBy: 'messages')]
