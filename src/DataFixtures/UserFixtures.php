@@ -11,6 +11,10 @@ use Symfony\Component\String\Slugger\AsciiSlugger;
 
 class UserFixtures extends Fixture
 {
+    // Comptes de démonstration pour le jury (mots de passe de test, conformes à la règle des 12 caractères)
+    public const MDP_JURY1 = 'JuryForum#2026A';
+    public const MDP_JURY2 = 'JuryForum#2026B';
+
     private $faker;
     private $passwordHasher;
 
@@ -33,6 +37,22 @@ class UserFixtures extends Fixture
             $this->addReference('user' . $i, $user);
             $manager->persist($user);
         }
+
+        // Deux comptes fixes, faciles à donner au jury
+        $comptes = [
+            ['jury1', 'jury1@test.fr', 'Jury', 'Un', self::MDP_JURY1],
+            ['jury2', 'jury2@test.fr', 'Jury', 'Deux', self::MDP_JURY2],
+        ];
+        foreach ($comptes as [$reference, $email, $prenom, $nom, $mdp]) {
+            $user = new User();
+            $user->setEmail($email)
+                ->setPrenom($prenom)
+                ->setNom($nom)
+                ->setPassword($this->passwordHasher->hashPassword($user, $mdp));
+            $this->addReference($reference, $user);
+            $manager->persist($user);
+        }
+
         $manager->flush();
     }
 }

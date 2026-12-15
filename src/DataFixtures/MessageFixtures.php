@@ -40,6 +40,14 @@ class MessageFixtures extends Fixture implements DependentFixtureInterface
             $message->setParent($this->getReference('message' . mt_rand(0, 9), Message::class));
             $manager->persist($message);
         }
+        // Un message du compte jury1 : il pourra le modifier et le supprimer (mais pas ceux des autres)
+        $message = new Message();
+        $message->setTitre('Message de démonstration');
+        $message->setDatePoste(new \DateTime());
+        $message->setContenu('Ce message appartient au compte jury1 : il peut le modifier ou le supprimer.');
+        $message->setUser($this->getReference('jury1', User::class));
+        $manager->persist($message);
+
         $manager->flush();
     }
 
